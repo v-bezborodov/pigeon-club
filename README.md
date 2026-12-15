@@ -18,12 +18,15 @@ docker compose up --build
 | `api` | http://localhost:3000 |
 | `simulator` | кожні 30 с створює перегони і надсилає їхні події в `api` |
 
-Симулятор пише в лог посилання на результати кожних перегонів:
+Симулятор пише в лог посилання на результати кожних перегонів (і на аудит, коли хтось підкрутив годинник):
 
 ```bash
 docker compose logs -f simulator
 curl http://localhost:3000/races/<race_id>/results
+curl http://localhost:3000/audit/timers
 ```
+
+Дані лишаються після `docker compose down`; `docker compose down -v` видаляє їх.
 
 ## Перевірка
 

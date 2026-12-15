@@ -8,6 +8,8 @@ import { deliver, sleep, waitForApi } from './sender.js';
  * start time to never collide with a previous run.
  */
 const apiUrl = process.env.API_URL ?? 'http://localhost:3000';
+/** Where a person on the host reaches the API; inside compose it differs from API_URL. */
+const publicUrl = process.env.PUBLIC_API_URL ?? apiUrl;
 const seed = Number(process.env.SIM_SEED ?? 42);
 const raceIntervalMs = Number(process.env.SIM_RACE_INTERVAL_MS ?? 30_000);
 const delayMs = Number(process.env.SIM_EVENT_DELAY_MS ?? 100);
@@ -31,10 +33,10 @@ for (let n = 1; ; n++) {
   const stats = await deliver(rng, scenario.events, { apiUrl, duplicateRate, delayMs });
   console.log(
     `race ${raceId}: sent ${stats.sent} (accepted ${stats.accepted}, duplicates ${stats.duplicates}, rejected ${stats.rejected}); ` +
-      `results at ${apiUrl}/races/${raceId}/results`,
+      `results at ${publicUrl}/races/${raceId}/results`,
   );
   if (scenario.cheaters.length > 0) {
-    console.log(`  clock set back by hand on ${scenario.cheaters.join(', ')}; see ${apiUrl}/audit/timers`);
+    console.log(`  clock set back by hand on ${scenario.cheaters.join(', ')}; see ${publicUrl}/audit/timers`);
   }
   await sleep(raceIntervalMs);
 }

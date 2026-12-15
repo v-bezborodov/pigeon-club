@@ -39,6 +39,7 @@ services:
     command: ["node", "apps/simulator/dist/main.js"]
     environment:
       API_URL: http://api:3000
+      PUBLIC_API_URL: http://localhost:3000 # only for links printed in the log
       SIM_SEED: 42
       SIM_RACE_INTERVAL_MS: 30000
       SIM_EVENT_DELAY_MS: 100
