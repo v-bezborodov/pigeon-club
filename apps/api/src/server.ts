@@ -16,6 +16,7 @@ await migrateToLatest(db);
 const app = buildApp({
   store: new PgEventStore(db),
   resultsConfig: { maxSpeedMPerMin: config.MAX_SPEED_M_PER_MIN },
+  auditConfig: { toleranceMs: config.CLOCK_TOLERANCE_MS },
   logger: { level: config.LOG_LEVEL },
 });
 

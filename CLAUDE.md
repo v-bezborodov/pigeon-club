@@ -34,6 +34,8 @@ Tests import `@pigeon/domain` from source via a vitest alias; the compiled apps 
 - Order a timer's events by `seq`, never by `clock` (clocks reset after a power cut). A timer's clock error persists across races, so its `power_on` / `clock_check` are loaded from all races, not just the requested one.
 - Prefer omitting a bird to returning a possibly wrong speed (see DECISIONS.md D8, D9). Never guess a bird from an unreported ring.
 - Results always use the ring from `entries`; arrival rings are mapped to it through `ring_replaced` (`rings.ts`).
+- The clock audit (`audit.ts`, `GET /audit/timers`) only reports; it must never change results.
+- Simulated clubs must not share ring numbers or timer ids with earlier runs: replacements and timer clock state are global in the event log.
 - Speeds go through `speedMPerMin` (decimal.js, half-up); no float rounding.
 - Timer ids and loft ids are different things; nothing in the protocol maps one to the other.
 - Human-facing docs are in Ukrainian; code, comments and this file in English.

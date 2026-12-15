@@ -12,4 +12,6 @@ export interface EventStore {
   append(event: PigeonEvent): Promise<AppendOutcome>;
   /** null if the race event itself has not been received. */
   loadRaceInput(raceId: string): Promise<RaceInput | null>;
+  /** Every stored event of the given types, for season-wide views such as the clock audit. */
+  loadEventsOfTypes(types: PigeonEvent['type'][]): Promise<PigeonEvent[]>;
 }

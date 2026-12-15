@@ -79,4 +79,10 @@ export class PgEventStore implements EventStore {
 
     return { race: raceRow.payload as RaceEvent, arrivals, timerEvents, ringReplacements };
   }
+
+  async loadEventsOfTypes(types: PigeonEvent['type'][]): Promise<PigeonEvent[]> {
+    if (types.length === 0) return [];
+    const rows = await this.db.selectFrom('events').select('payload').where('type', 'in', types).execute();
+    return rows.map((r) => r.payload as PigeonEvent);
+  }
 }

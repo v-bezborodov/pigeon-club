@@ -18,4 +18,8 @@ export class MemoryEventStore implements EventStore {
   async loadRaceInput(raceId: string): Promise<RaceInput | null> {
     return selectRaceInput(this.byKey.values(), raceId);
   }
+
+  async loadEventsOfTypes(types: PigeonEvent['type'][]): Promise<PigeonEvent[]> {
+    return [...this.byKey.values()].filter((e) => types.includes(e.type));
+  }
 }

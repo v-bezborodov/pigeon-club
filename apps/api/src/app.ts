@@ -1,14 +1,15 @@
-import { computeResults, parseEvent, type ResultsConfig } from '@pigeon/domain';
+import { auditTimers, computeResults, parseEvent, type AuditConfig, type ResultsConfig } from '@pigeon/domain';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import type { EventStore } from './store/event-store.js';
 
 export interface AppDeps {
   store: EventStore;
   resultsConfig: ResultsConfig;
+  auditConfig?: AuditConfig;
   logger?: FastifyServerOptions['logger'];
 }
 
-export function buildApp({ store, resultsConfig, logger = false }: AppDeps) {
+export function buildApp({ store, resultsConfig, auditConfig, logger = false }: AppDeps) {
   const app = Fastify({ logger });
 
   app.get('/health', async () => ({ status: 'ok' }));
@@ -39,6 +40,24 @@ export function buildApp({ store, resultsConfig, logger = false }: AppDeps) {
     const input = await store.loadRaceInput(request.params.raceId);
     if (!input) return reply.code(404).send({ error: 'race_not_found' });
     return computeResults(input, resultsConfig);
+  });
+
+  /**
+   * Clock audit, season-wide: which timers broke an invariant of an honest
+   * clock. Does not affect results. Suspicious timers first.
+   */
+  const audit = async () =>
+    auditTimers(
+      await store.loadEventsOfTypes(['race', 'arrival', 'power_on', 'clock_check', 'ring_replaced']),
+      auditConfig,
+    );
+
+  app.get('/audit/timers', async () => audit());
+
+  app.get<{ Params: { timerId: string } }>('/audit/timers/:timerId', async (request, reply) => {
+    const timer = (await audit()).find((t) => t.timer_id === request.params.timerId);
+    if (!timer) return reply.code(404).send({ error: 'timer_not_found' });
+    return timer;
   });
 
   return app;

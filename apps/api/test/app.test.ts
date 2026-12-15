@@ -66,6 +66,27 @@ describe('POST /events', () => {
   });
 });
 
+describe('GET /audit/timers', () => {
+  it('flags a timer whose clock was wrong before any power cut', async () => {
+    await post(arrival);
+    await post({ type: 'clock_check', timer_id: 'T9', seq: 1, clock: '2026-06-01T06:40:00Z', true_time: '2026-06-01T07:00:00Z' });
+    const res = await app.inject({ method: 'GET', url: '/audit/timers' });
+    expect(res.json().map((t: { timer_id: string; status: string }) => [t.timer_id, t.status])).toEqual([
+      ['T9', 'suspicious'],
+      ['T1', 'ok'],
+    ]);
+  });
+
+  it('returns one timer, or 404 for an unknown one', async () => {
+    await post(arrival);
+    expect((await app.inject({ method: 'GET', url: '/audit/timers/T1' })).json()).toMatchObject({
+      timer_id: 'T1',
+      status: 'ok',
+    });
+    expect((await app.inject({ method: 'GET', url: '/audit/timers/nope' })).statusCode).toBe(404);
+  });
+});
+
 describe('GET /races/:raceId/results', () => {
   it('returns 404 for an unknown race', async () => {
     expect((await app.inject({ method: 'GET', url: '/races/nope/results' })).statusCode).toBe(404);
