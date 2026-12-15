@@ -29,6 +29,18 @@ describe('generator', () => {
     expect(events.some((e) => e.type === 'power_on')).toBe(true);
     expect(events.some((e) => e.type === 'arrival' && e.clock.startsWith('2000-'))).toBe(true);
   });
+
+  it('produces arrivals under rings that are not in entries, reported or not', () => {
+    const races = Array.from({ length: 10 }, (_, i) => season(i + 1)).flat();
+    const unentered = races.flatMap((r) => {
+      const race = r.events.find((e) => e.type === 'race')!;
+      const entryRings = new Set(race.type === 'race' ? race.entries.map((e) => e.ring) : []);
+      return r.events.filter((e) => e.type === 'arrival' && !entryRings.has(e.ring));
+    });
+    const replacements = races.flatMap((r) => r.events.filter((e) => e.type === 'ring_replaced'));
+    expect(replacements.length).toBeGreaterThan(0);
+    expect(unentered.length).toBeGreaterThan(replacements.length); // includes unentered and unreported birds
+  });
 });
 
 // The domain must agree with what the simulator knows really happened, for

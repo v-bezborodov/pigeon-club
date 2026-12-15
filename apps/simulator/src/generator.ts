@@ -4,6 +4,7 @@ import {
   type PigeonEvent,
   type RaceEvent,
   type RaceResult,
+  type RingReplacedEvent,
   type TimerEvent,
 } from '@pigeon/domain';
 import { Rng } from './rng.js';
@@ -14,14 +15,21 @@ import { Rng } from './rng.js';
  *
  * Failure modes modelled so far: entries before release, repeated entries,
  * unentered birds, lost birds, power cuts (clock reset, power_on, later
- * clock_check; nothing recorded while the power is off). Delivery failures
- * (duplicates, shuffling) are added by the sender. Planned: lost rings.
+ * clock_check; nothing recorded while the power is off), lost rings (between
+ * entry and race, or after it; the owner reports it, or forgets to).
+ * Delivery failures (duplicates, shuffling, so ring_replaced often arrives
+ * after the arrivals it explains) are added by the sender.
  */
+
+export interface Bird {
+  /** The ring the bird wears now; changes when it loses one. */
+  ring: string;
+}
 
 export interface Loft {
   loftId: string;
   timerId: string;
-  rings: string[];
+  birds: Bird[];
   /**
    * true time − timer clock. A reset clock stays wrong after the judge's
    * check (the check reports, it does not fix), so this carries across races.
@@ -31,6 +39,12 @@ export interface Loft {
 
 export interface Club {
   lofts: Loft[];
+  /** Ring numbers are never reused. */
+  nextRingNo: number;
+}
+
+function newRing(club: Club): string {
+  return `UA-26-${String(club.nextRingNo++).padStart(4, '0')}`;
 }
 
 export interface ClubOptions {
@@ -45,19 +59,19 @@ export interface ClubOptions {
 
 export function generateClub(rng: Rng, { loftCount = 5, birdsPerLoft = 4, timerPrefix = 'timer' }: ClubOptions = {}): Club {
   let ringNo = 0;
-  const lofts = Array.from({ length: loftCount }, (_, i) => ({
+  const lofts: Loft[] = Array.from({ length: loftCount }, (_, i) => ({
     loftId: `loft-${String(i + 1).padStart(2, '0')}`,
     // Timers are devices, not lofts: deliberately different ids.
     timerId: `${timerPrefix}-${String.fromCharCode(65 + i)}`,
-    rings: Array.from({ length: birdsPerLoft }, () => `UA-26-${String(++ringNo).padStart(4, '0')}`),
+    birds: Array.from({ length: birdsPerLoft }, () => ({ ring: `UA-26-${String(++ringNo).padStart(4, '0')}` })),
     clockErrorMs: 0,
   }));
-  return { lofts };
+  return { lofts, nextRingNo: 5000 };
 }
 
 export interface RaceScenario {
   raceId: string;
-  /** In logical order: race first, then each timer's events in seq order. */
+  /** In logical order: race, each timer's events in seq order, ring replacements. */
   events: PigeonEvent[];
   expected: RaceResult[];
 }
@@ -79,47 +93,66 @@ export function generateRace(rng: Rng, club: Club, opts: RaceOptions): RaceScena
   const entries: RaceEvent['entries'] = [];
   const distances: Record<string, number> = {};
   const timerEvents: TimerEvent[] = [];
+  const ringEvents: RingReplacedEvent[] = [];
   const expected: RaceResult[] = [];
+
+  /** Ring loss: the bird gets a new ring; the owner may forget to report it. */
+  const loseRing = (bird: Bird): { reported: boolean } => {
+    const event: RingReplacedEvent = { type: 'ring_replaced', old_ring: bird.ring, new_ring: newRing(club) };
+    bird.ring = event.new_ring;
+    const reported = !rng.chance(0.3);
+    if (reported) ringEvents.push(event);
+    return { reported };
+  };
 
   for (const loft of club.lofts) {
     const distanceM = rng.int(80_000, 400_000);
     distances[loft.loftId] = distanceM;
-    const entered = new Set<string>();
-    const log: Array<{ ring: string; atMs: number }> = [];
-    const visit = (ring: string, atMs: number) => log.push({ ring, atMs: roundToSecond(atMs) });
+    // Who each entered bird is in this race, and whether a correct system can know it.
+    const entered: Array<{ bird: Bird; entryRing: string; identifiable: boolean }> = [];
+    const log: Array<{ bird: Bird; ring: string; atMs: number }> = [];
+    const visit = (bird: Bird, atMs: number) => log.push({ bird, ring: bird.ring, atMs: roundToSecond(atMs) });
 
-    for (const ring of loft.rings) {
+    for (const bird of loft.birds) {
       if (!rng.chance(0.8)) {
         // Unentered bird stays home and wanders in and out around the race.
-        visit(ring, releaseAtMs + rng.int(-2 * HOUR, 6 * HOUR));
+        visit(bird, releaseAtMs + rng.int(-2 * HOUR, 6 * HOUR));
         continue;
       }
-      entries.push({ ring, loft_id: loft.loftId });
-      entered.add(ring);
+      const entryRing = bird.ring;
+      entries.push({ ring: entryRing, loft_id: loft.loftId });
+      // Lost the ring after being entered: the timer will read a ring that is not in entries.
+      const identifiable = rng.chance(0.15) ? loseRing(bird).reported : true;
+      entered.push({ bird, entryRing, identifiable });
 
-      if (rng.chance(0.3)) visit(ring, releaseAtMs - rng.int(1 * HOUR, 3 * HOUR)); // before basketing
+      if (rng.chance(0.3)) visit(bird, releaseAtMs - rng.int(1 * HOUR, 3 * HOUR)); // before basketing
       if (rng.chance(0.1)) continue; // lost: never comes home
 
       const speed = rng.int(900, 1600); // m/min
       const arrivalMs = releaseAtMs + (distanceM / speed) * MINUTE;
-      visit(ring, arrivalMs);
+      visit(bird, arrivalMs);
       const reentries = rng.int(0, 2);
-      for (let i = 0; i < reentries; i++) visit(ring, arrivalMs + rng.int(1 * MINUTE, 2 * HOUR));
+      for (let i = 0; i < reentries; i++) visit(bird, arrivalMs + rng.int(1 * MINUTE, 2 * HOUR));
     }
 
     const power = planPowerCuts(rng, releaseAtMs);
     // While the power is off the timer records nothing.
     const recorded = log.filter((v) => !power.some((p) => v.atMs >= p.cutMs && v.atMs < p.backMs));
 
-    // Ground truth: the first recorded entry after release, in true time.
-    for (const ring of entered) {
+    // Ground truth: the first recorded entry after release, in true time,
+    // reported under the entry ring. A bird whose new ring was never reported
+    // cannot be identified, so a correct system leaves it out.
+    for (const { bird, entryRing, identifiable } of entered) {
+      if (!identifiable) continue;
       const firstMs = Math.min(
-        ...recorded.filter((v) => v.ring === ring && v.atMs > releaseAtMs).map((v) => v.atMs),
+        ...recorded.filter((v) => v.bird === bird && v.atMs > releaseAtMs).map((v) => v.atMs),
       );
       if (Number.isFinite(firstMs)) {
-        expected.push({ ring, speed_m_per_min: speedMPerMin(distanceM, firstMs - releaseAtMs) });
+        expected.push({ ring: entryRing, speed_m_per_min: speedMPerMin(distanceM, firstMs - releaseAtMs) });
       }
     }
+    // Some birds lose a ring after the race; it only matters for later races.
+    for (const bird of loft.birds) if (rng.chance(0.05)) loseRing(bird);
 
     timerEvents.push(...timerLog(loft, recorded, power, opts));
     const lastCut = power.at(-1);
@@ -134,7 +167,7 @@ export function generateRace(rng: Rng, club: Club, opts: RaceOptions): RaceScena
     entries,
     distances_m: distances,
   };
-  return { raceId: opts.raceId, events: [race, ...timerEvents], expected };
+  return { raceId: opts.raceId, events: [race, ...timerEvents, ...ringEvents], expected };
 }
 
 /**

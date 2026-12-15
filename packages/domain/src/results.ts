@@ -7,6 +7,7 @@ import type {
   RingReplacedEvent,
 } from './events.js';
 import { buildClockCorrector } from './clock.js';
+import { buildRingResolver } from './rings.js';
 import { speedMPerMin } from './speed.js';
 import { parseIso } from './time.js';
 
@@ -41,7 +42,7 @@ export interface RaceResult {
  * Pipeline:
  *   1. keep arrivals of this race
  *   2. correct the timer clock (see clock.ts)
- *   3. map arrival ring → entry ring     — TODO: ring_replaced chains
+ *   3. map arrival ring → entry ring through ring_replaced (see rings.ts)
  *   4. per bird, earliest plausible arrival after release
  *   5. speed = distance of the bird's own loft / flight time, fastest first
  *
@@ -58,6 +59,7 @@ export function computeResults(
   const releaseMs = parseIso(race.release_at);
   const entryByRing = new Map(race.entries.map((entry) => [entry.ring, entry]));
   const clock = buildClockCorrector(input.timerEvents);
+  const rings = buildRingResolver(entryByRing.keys(), input.ringReplacements);
 
   const best = new Map<string, { flightMs: number; arrival: ArrivalEvent }>();
   const unknownTime = new Map<string, ArrivalEvent[]>();
@@ -65,8 +67,9 @@ export function computeResults(
   for (const arrival of input.arrivals) {
     if (arrival.race_id !== race.race_id) continue;
 
-    const entry = entryByRing.get(arrival.ring);
-    if (!entry) continue; // bird not entered in this race
+    const entryRing = rings.entryRingFor(arrival.ring);
+    if (entryRing === null) continue; // not entered, or a new ring nobody reported
+    const entry = entryByRing.get(entryRing)!;
 
     const trueMs = clock.trueTimeMs(arrival);
     if (trueMs === null) {
