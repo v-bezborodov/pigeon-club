@@ -1,0 +1,36 @@
+import { generateClub, generateRace } from './generator.js';
+import { Rng } from './rng.js';
+import { deliver, sleep, waitForApi } from './sender.js';
+
+/**
+ * Continuous mode: one simulated race after another while the app runs.
+ * Data persists across restarts, so race ids and seqs are derived from the
+ * start time to never collide with a previous run.
+ */
+const apiUrl = process.env.API_URL ?? 'http://localhost:3000';
+const seed = Number(process.env.SIM_SEED ?? 42);
+const raceIntervalMs = Number(process.env.SIM_RACE_INTERVAL_MS ?? 30_000);
+const delayMs = Number(process.env.SIM_EVENT_DELAY_MS ?? 100);
+const duplicateRate = Number(process.env.SIM_DUPLICATE_RATE ?? 0.2);
+
+const runId = Date.now();
+const rng = new Rng(seed ^ runId);
+const club = generateClub(rng);
+let seqBase = runId * 1000;
+
+await waitForApi(apiUrl);
+console.log(`simulator: run ${runId}, ${club.lofts.length} lofts, posting to ${apiUrl}`);
+
+for (let n = 1; ; n++) {
+  const raceId = `sim-${runId}-${n}`;
+  const releaseAtMs = Date.now() - 24 * 60 * 60 * 1000;
+  const scenario = generateRace(rng, club, { raceId, releaseAtMs, seqBase });
+  seqBase += scenario.events.length + 1;
+
+  const stats = await deliver(rng, scenario.events, { apiUrl, duplicateRate, delayMs });
+  console.log(
+    `race ${raceId}: sent ${stats.sent} (accepted ${stats.accepted}, duplicates ${stats.duplicates}, rejected ${stats.rejected}); ` +
+      `results at ${apiUrl}/races/${raceId}/results`,
+  );
+  await sleep(raceIntervalMs);
+}

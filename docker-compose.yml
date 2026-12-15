@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pigeon
+      POSTGRES_PASSWORD: pigeon
+      POSTGRES_DB: pigeon
+    volumes:
+      - pgdata:/var/lib/postgresql/data # survives `docker compose down` (not `down -v`)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pigeon -d pigeon"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    image: pigeon-club:local
+    command: ["node", "apps/api/dist/server.js"]
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://pigeon:pigeon@db:5432/pigeon
+      MAX_SPEED_M_PER_MIN: 3000
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  simulator:
+    image: pigeon-club:local
+    command: ["node", "apps/simulator/dist/main.js"]
+    environment:
+      API_URL: http://api:3000
+      SIM_SEED: 42
+      SIM_RACE_INTERVAL_MS: 30000
+      SIM_EVENT_DELAY_MS: 100
+      SIM_DUPLICATE_RATE: 0.2
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
