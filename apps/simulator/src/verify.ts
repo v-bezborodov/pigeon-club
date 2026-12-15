@@ -1,5 +1,5 @@
 import type { RaceResult } from '@pigeon/domain';
-import { generateClub, generateRace } from './generator.js';
+import { DAY, generateClub, generateRace } from './generator.js';
 import { Rng } from './rng.js';
 import { deliver, waitForApi } from './sender.js';
 
@@ -15,13 +15,14 @@ const races = Number(process.env.VERIFY_RACES ?? 5);
 await waitForApi(apiUrl);
 const runId = Date.now();
 const rng = new Rng(seed);
-const club = generateClub(rng);
+const club = generateClub(rng, { timerPrefix: `timer-${runId}` });
 let seqBase = runId * 1000;
 let failures = 0;
 
 for (let n = 1; n <= races; n++) {
   const raceId = `verify-${runId}-${n}`;
-  const scenario = generateRace(rng, club, { raceId, releaseAtMs: Date.parse('2026-06-01T07:00:00Z'), seqBase });
+  const releaseAtMs = Date.parse('2026-06-01T07:00:00Z') + (n - 1) * 7 * DAY;
+  const scenario = generateRace(rng, club, { raceId, releaseAtMs, seqBase });
   seqBase += scenario.events.length + 1;
   await deliver(rng, scenario.events, { apiUrl, duplicateRate: 0.3, delayMs: 0 });
 

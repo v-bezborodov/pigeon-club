@@ -1,10 +1,10 @@
-import { generateClub, generateRace } from './generator.js';
+import { DAY, generateClub, generateRace } from './generator.js';
 import { Rng } from './rng.js';
 import { deliver, sleep, waitForApi } from './sender.js';
 
 /**
  * Continuous mode: one simulated race after another while the app runs.
- * Data persists across restarts, so race ids and seqs are derived from the
+ * Data persists across restarts, so race ids, timer ids and seqs come from the
  * start time to never collide with a previous run.
  */
 const apiUrl = process.env.API_URL ?? 'http://localhost:3000';
@@ -15,7 +15,7 @@ const duplicateRate = Number(process.env.SIM_DUPLICATE_RATE ?? 0.2);
 
 const runId = Date.now();
 const rng = new Rng(seed ^ runId);
-const club = generateClub(rng);
+const club = generateClub(rng, { timerPrefix: `timer-${runId}` });
 let seqBase = runId * 1000;
 
 await waitForApi(apiUrl);
@@ -23,7 +23,7 @@ console.log(`simulator: run ${runId}, ${club.lofts.length} lofts, posting to ${a
 
 for (let n = 1; ; n++) {
   const raceId = `sim-${runId}-${n}`;
-  const releaseAtMs = Date.now() - 24 * 60 * 60 * 1000;
+  const releaseAtMs = runId + (n - 1) * 7 * DAY; // one race a week, in order
   const scenario = generateRace(rng, club, { raceId, releaseAtMs, seqBase });
   seqBase += scenario.events.length + 1;
 

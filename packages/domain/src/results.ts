@@ -6,6 +6,7 @@ import type {
   RaceEvent,
   RingReplacedEvent,
 } from './events.js';
+import { buildClockCorrector } from './clock.js';
 import { speedMPerMin } from './speed.js';
 import { parseIso } from './time.js';
 
@@ -39,10 +40,15 @@ export interface RaceResult {
  *
  * Pipeline:
  *   1. keep arrivals of this race
- *   2. correct timer clock               — TODO: offsets from power_on/clock_check
+ *   2. correct the timer clock (see clock.ts)
  *   3. map arrival ring → entry ring     — TODO: ring_replaced chains
  *   4. per bird, earliest plausible arrival after release
  *   5. speed = distance of the bird's own loft / flight time, fastest first
+ *
+ * A bird is left out, rather than shown with a wrong speed, while one of its
+ * arrivals has an unknown time (no clock_check yet) and may have been its
+ * first. On the same timer seq gives the true order, so an unknown arrival
+ * with a higher seq than the chosen one cannot be earlier and does not block.
  */
 export function computeResults(
   input: RaceInput,
@@ -51,7 +57,10 @@ export function computeResults(
   const { race } = input;
   const releaseMs = parseIso(race.release_at);
   const entryByRing = new Map(race.entries.map((entry) => [entry.ring, entry]));
-  const bestFlightMs = new Map<string, number>();
+  const clock = buildClockCorrector(input.timerEvents);
+
+  const best = new Map<string, { flightMs: number; arrival: ArrivalEvent }>();
+  const unknownTime = new Map<string, ArrivalEvent[]>();
 
   for (const arrival of input.arrivals) {
     if (arrival.race_id !== race.race_id) continue;
@@ -59,16 +68,25 @@ export function computeResults(
     const entry = entryByRing.get(arrival.ring);
     if (!entry) continue; // bird not entered in this race
 
-    const flightMs = parseIso(arrival.clock) - releaseMs;
+    const trueMs = clock.trueTimeMs(arrival);
+    if (trueMs === null) {
+      unknownTime.set(entry.ring, [...(unknownTime.get(entry.ring) ?? []), arrival]);
+      continue;
+    }
+
+    const flightMs = trueMs - releaseMs;
     const distanceM = race.distances_m[entry.loft_id]!;
     if (!isPlausibleFlight(distanceM, flightMs, config)) continue;
 
-    const best = bestFlightMs.get(entry.ring);
-    if (best === undefined || flightMs < best) bestFlightMs.set(entry.ring, flightMs);
+    const current = best.get(entry.ring);
+    if (current === undefined || flightMs < current.flightMs) best.set(entry.ring, { flightMs, arrival });
   }
 
-  return [...bestFlightMs]
-    .map(([ring, flightMs]) => {
+  return [...best]
+    .filter(([ring, { arrival }]) =>
+      (unknownTime.get(ring) ?? []).every((u) => u.timer_id === arrival.timer_id && u.seq > arrival.seq),
+    )
+    .map(([ring, { flightMs }]) => {
       const distanceM = race.distances_m[entryByRing.get(ring)!.loft_id]!;
       return { ring, speed_m_per_min: speedMPerMin(distanceM, flightMs) };
     })

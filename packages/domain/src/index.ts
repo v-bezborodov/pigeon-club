@@ -1,3 +1,4 @@
+export * from './clock.js';
 export * from './events.js';
 export * from './results.js';
 export * from './speed.js';

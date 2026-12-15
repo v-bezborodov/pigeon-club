@@ -31,7 +31,8 @@ Tests import `@pigeon/domain` from source via a vitest alias; the compiled apps 
 
 - Protocol behaviour is fixed by REQUIREMENTS.md. Any interpretation of a gap goes in ASSUMPTIONS.md; any design choice with a trade-off goes in DECISIONS.md.
 - Results must not depend on event arrival order. When adding domain logic, extend the generator in `apps/simulator/src/generator.ts` to produce that failure and its ground truth, so the oracle test covers it.
-- Order a timer's events by `seq`, never by `clock` (clocks reset after a power cut).
+- Order a timer's events by `seq`, never by `clock` (clocks reset after a power cut). A timer's clock error persists across races, so its `power_on` / `clock_check` are loaded from all races, not just the requested one.
+- Prefer omitting a bird to returning a possibly wrong speed (see DECISIONS.md D8).
 - Speeds go through `speedMPerMin` (decimal.js, half-up); no float rounding.
 - Timer ids and loft ids are different things; nothing in the protocol maps one to the other.
 - Human-facing docs are in Ukrainian; code, comments and this file in English.
